@@ -102,15 +102,25 @@ HERO = (9, 9)
 
 
 def road_center(x):
-    """Devuelve la coordenada Z de la carretera en x, en unidades de escena."""
+    """Devuelve la coordenada Z del eje de la carretera en x, en unidades de escena.
+
+    x acepta un escalar o un arreglo de NumPy y se devuelve lo mismo que se
+    recibe, elemento a elemento. La carretera es una senoide de amplitud 4
+    alrededor de Z = 79 con periodo 2*pi*24 unidades.
+    """
     return ROAD_Z + 4 * np.sin(np.asarray(x) / 24)
 
 
 def generate_city(seed=307):
     """Devuelve torres, árboles y autos para una semilla entera reproducible.
 
-    Las torres se centran en parcelas de 18 unidades y sus huellas dejan
-    libres las calles. Las rutas de los autos pasan sobre las azoteas.
+    seed es un entero para el generador de NumPy; la misma semilla produce
+    siempre la misma ciudad. Devuelve una tupla (towers, trees, cars) con
+    49 torres en cuadrícula 7x7, 98 árboles (uno de azotea y uno de calle
+    por torre) y 4 autos. Las torres se centran en parcelas de 18 unidades
+    y sus huellas dejan libres las calles y la carretera; la torre (-9, 9)
+    mide 53 y la focal (9, 9) mide 57 con semiancho 6.0. Las rutas de los
+    autos pasan por encima de la torre más alta.
     """
     rng = np.random.default_rng(seed)
     towers, trees = [], []

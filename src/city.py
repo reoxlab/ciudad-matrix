@@ -24,10 +24,14 @@ CAR_FACES = ((0, 1, 6, 5), (1, 2, 7, 6), (2, 3, 4, 7), (4, 5, 6, 7))
 
 
 def camera(seconds):
-    """Devuelve posición y objetivo en unidades de escena para el segundo dado.
+    """Devuelve (posición, objetivo) de cámara en unidades de escena para el segundo dado.
 
-    Cada plano tiene sus propios extremos y una interpolación cúbica.
-    Los cambios de plano son cortes en los segundos 20, 26, 38 y 45.
+    seconds es el instante dentro del ciclo, en segundos. Devuelve una tupla
+    de dos arreglos de NumPy de 3 componentes: la posición del ojo y el punto
+    al que mira. Cada plano tiene sus propios extremos y una interpolación
+    suave (smoothstep) entre ellos; los cambios de plano son cortes en los
+    segundos 20, 26, 38 y 45. Para seconds menor que 8 devuelve el inicio
+    del primer plano y para seconds igual a 52, el final del último.
     """
     shots = (
         (8, 20, (0.3, 4.2, 52), (-1, 6.2, 10), (0, 9, 19), (1, 14, -16)),
@@ -47,8 +51,11 @@ def camera(seconds):
 def font(size, mono=False):
     """Devuelve una fuente pygame de size píxeles, con variante de terminal.
 
-    La tipografía de títulos y etiquetas es Montserrat. Se requiere el
-    archivo de fuente instalado en Magi.
+    size es el alto en píxeles y mono selecciona la fuente monoespaciada de
+    terminal (False usa Montserrat en negrita). Devuelve un objeto
+    pygame.font.Font. Supone que el archivo Montserrat está instalado en
+    Magi (FONT_PATH) cuando mono es False; con mono True usa la fuente del
+    sistema "dejavusansmono". Los resultados se cachean (48 entradas).
     """
     if mono:
         return pygame.font.SysFont("dejavusansmono", size)
@@ -61,7 +68,11 @@ def font(size, mono=False):
 def glyph(character, size, tone):
     """Devuelve la superficie del carácter a size píxeles y tono discreto.
 
-    tone toma valores de 0 a 4 para limitar el número de superficies en caché.
+    character es un solo glifo, size su alto en píxeles y tone un entero de
+    0 a 4 que elige el verde (0 el más oscuro, 4 el más claro). Devuelve
+    una pygame.Surface con el carácter ya dibujado. Si tone sale de 0..4
+    lanza IndexError; los resultados se cachean (2400 entradas) para no
+    redibujar el mismo glifo.
     """
     colors = ((23, 101, 65), (37, 152, 88), (53, 203, 113), GREEN, (179, 255, 207))
     return font(size, True).render(character, True, colors[tone])
@@ -110,33 +121,55 @@ class Renderer:
         self.code = [self.source[start], *self.source[start + 6:start + 14]]
 
     def size(self, pixels):
-        """Escala pixels de diseño según el ancho del lienzo y devuelve un entero."""
+        """Escala pixels de diseño según el ancho del lienzo y devuelve un entero.
+
+        pixels es una medida en píxeles de diseño (lienzo de 1080 de ancho).
+        Devuelve el entero redondeado y como mínimo 1, para que ningún
+        tamaño se anule al renderizar a menor resolución.
+        """
         return max(1, round(pixels * self.width / WIDTH))
 
     def label(self, value, pixels, color, x, y, mono=False, center=False):
         """Dibuja value en coordenadas x, y normalizadas, con tamaño de diseño.
 
-        color es RGB. center centra horizontalmente el texto en x y mono
-        selecciona la fuente de terminal. La operación modifica el lienzo.
+        value es el texto, pixels su alto en píxeles de diseño y color una
+        tupla RGB. x e y van en [0, 1] respecto al ancho y alto del lienzo.
+        center centra horizontalmente el texto en x y mono selecciona la
+        fuente de terminal. No devuelve nada; la operación modifica el lienzo.
         """
         item = font(self.size(pixels), mono).render(value, True, color)
         self.surface.blit(item, (round(x * self.width - (item.get_width() / 2 if center else 0)),
                                  round(y * self.height)))
 
     def view_points(self, points):
-        """Convierte puntos N×3 de escena a coordenadas de la cámara actual."""
+        """Convierte puntos N×3 de escena a coordenadas de la cámara actual.
+
+        points es un arreglo N×3 en unidades de escena. Devuelve un arreglo
+        N×3 en coordenadas de cámara (z negativa hacia delante). Requiere
+        que self.view ya esté fijado por world(); si no, usa el de la toma
+        anterior.
+        """
         return points @ self.view[:3, :3].T + self.view[:3, 3]
 
     def project(self, points):
-        """Devuelve posiciones en píxeles para puntos de cámara delante del plano cercano."""
+        """Devuelve posiciones en píxeles para puntos de cámara delante del plano cercano.
+
+        points es un arreglo N×3 en coordenadas de cámara. Devuelve un
+        arreglo N×2 con las posiciones en píxeles del lienzo. Supone que
+        todos los puntos tienen z menor que -0.25 (delante del plano
+        cercano); con z en cero o positiva la división no tiene sentido.
+        """
         scale = np.array([self.projection[0, 0], -self.projection[1, 1]])
         return (points[:, :2] * scale / -points[:, 2:3] + 1) * [self.width / 2, self.height / 2]
 
     def polygon(self, points, color, outline=0):
         """Recorta un polígono de escena contra el plano cercano y lo dibuja.
 
-        points contiene vértices ordenados. color es RGB y outline es el
-        ancho en píxeles, con cero para relleno.
+        points contiene vértices ordenados en unidades de escena, color es
+        una tupla RGB y outline es el ancho en píxeles, con cero para
+        relleno. No devuelve nada. Si todos los vértices quedan detrás del
+        plano cercano (0.25) no dibuja nada; si solo algunos, recorta el
+        polígono por interpolación lineal antes de proyectar.
         """
         vertices = self.view_points(np.asarray(points))
         depths = -vertices[:, 2]
@@ -158,8 +191,11 @@ class Renderer:
     def growth(self, tower, seconds):
         """Devuelve la fracción visible de tower en el segundo indicado.
 
-        La torre focal se reserva para la toma cenital. Las demás comienzan
-        por las parcelas cercanas a la entrada del primer plano.
+        tower es una torre de la ciudad y seconds el instante en segundos.
+        Devuelve un flotante en [0, 1]: 0 si la torre aún no empieza a
+        formarse y 1 cuando está completa. La torre focal (HERO) se reserva
+        para la toma cenital (de 38 a 44.5 s); las demás comienzan por las
+        parcelas cercanas a la entrada del primer plano.
         """
         if (tower.x, tower.z) == HERO:
             return float(smoothstep(38, 44.5, seconds))
@@ -169,8 +205,11 @@ class Renderer:
     def facade(self, face, progress, seconds):
         """Dibuja una cara frontal y sus caracteres revelados hasta progress.
 
-        face contiene puntos de escena precalculados y seconds controla el
-        parpadeo. progress se expresa como fracción de la altura final.
+        face es la tupla (tower, side, a, b, points, signs, delays) con los
+        puntos de escena precalculados, progress la fracción visible en
+        [0, 1] y seconds el instante, que controla el parpadeo de los
+        glifos. No devuelve nada. Requiere que self.view esté fijado por
+        world(); solo dibuja la cara si mira hacia la cámara.
         """
         tower, side, a, b, points, signs, delays = face
         h = max(.25, tower.height * min(1, progress * 1.15))
@@ -193,7 +232,13 @@ class Renderer:
             self.surface.blit(item, (x - item.get_width() // 2, y - item.get_height() // 2))
 
     def tree(self, position):
-        """Dibuja un árbol de copa verde pálido a partir de su base de escena."""
+        """Dibuja un árbol de copa verde pálido a partir de su base de escena.
+
+        position es la base (x, y, z) en unidades de escena. No devuelve
+        nada. Si la base o la copa quedan detrás del plano cercano (0.25)
+        no dibuja nada; el radio de la copa se escala con la distancia a
+        la cámara y se limita entre 2 y 45 píxeles de diseño.
+        """
         x, y, z = position
         points = self.view_points(np.array([[x, y, z], [x, y + 2.5, z]]))
         if np.any(points[:, 2] >= -.25):
@@ -205,15 +250,28 @@ class Renderer:
             pygame.draw.circle(self.surface, color, top + [dx * radius // 2, dy * radius // 2], radius)
 
     def world(self, seconds):
-        """Dibuja suelo, vía, torres, árboles y autos para el segundo dado."""
+        """Dibuja suelo, vía, torres, árboles y autos para el segundo dado.
+
+        seconds es el instante en segundos dentro del ciclo. No devuelve
+        nada; fija self.view con la cámara de ese instante y dibuja la
+        escena en el lienzo, ordenando torres, árboles y autos por
+        profundidad. Las torres se dibujan según su fracción visible
+        (growth) y los árboles de azotea solo cuando su torre está casi
+        completa (progress >= 0.88).
+        """
         eye, aim = camera(seconds)
         self.view = look_at(eye, aim)
         self.polygon([[-85, 0, -68], [85, 0, -68], [85, 0, 90], [-85, 0, 90]], (12, 24, 22))
-        for offset in range(-54, 55, 18):
+        # Las líneas cubren la cuadrícula hasta el borde de parcela 72. La
+        # horizontal de z=72 no se dibuja porque cruzaría la carretera, cuyo
+        # borde cercano baja hasta z=70.4; las verticales paran en z=69, que
+        # cubre la fila frontal (huella hasta 68.5) sin tocar la carretera.
+        for offset in range(-54, 73, 18):
             self.polygon([[offset-.10, 0, -57], [offset+.10, 0, -57],
-                          [offset+.10, 0, 60], [offset-.10, 0, 60]], (28, 69, 51))
-            self.polygon([[-63, 0, offset-.10], [65, 0, offset-.10],
-                          [65, 0, offset+.10], [-63, 0, offset+.10]], (28, 69, 51))
+                          [offset+.10, 0, 69], [offset-.10, 0, 69]], (28, 69, 51))
+        for offset in range(-54, 55, 18):
+            self.polygon([[-54, 0, offset-.10], [72, 0, offset-.10],
+                          [72, 0, offset+.10], [-54, 0, offset+.10]], (28, 69, 51))
         for polygon, color in self.road:
             self.polygon(polygon, color)
         objects = []
@@ -255,15 +313,26 @@ class Renderer:
                         for k in range(5):
                             if (j + k * 5) / 25 < progress:
                                 x, z = tower.x + (j - 2) * 1.8, tower.z + (k - 2) * 1.8
-                                loc = self.project(self.view_points(np.array([[x, roof[0, 1], z]])))[0]
+                                viewed = self.view_points(np.array([[x, roof[0, 1], z]]))[0]
+                                if viewed[2] >= -.25:
+                                    continue
+                                loc = self.project(viewed[None, :])[0]
                                 if 0 <= loc[0] < self.width and 0 <= loc[1] < self.height:
                                     item = glyph(GLYPHS[(j + k * 5) % len(GLYPHS)], self.size(19), 2)
-                                    self.surface.blit(item, loc.astype(int))
+                                    self.surface.blit(item, (int(loc[0]) - item.get_width() // 2,
+                                                            int(loc[1]) - item.get_height() // 2))
                     if progress >= .88:
                         self.tree(self.trees[i * 2].position)
 
     def frame(self, seconds):
-        """Devuelve el lienzo RGB reutilizado para el instante en segundos."""
+        """Devuelve el lienzo RGB reutilizado para el instante en segundos.
+
+        seconds es el instante en segundos dentro del ciclo. Devuelve la
+        superficie pygame del lienzo (se reutiliza entre cuadros). Antes de
+        1.4 s muestra el 0 verde sobre negro; de 1.4 a 4 s el título; de 4
+        a 8 s la terminal con el código; desde 8 s la ciudad en 3D, y desde
+        45 s añade el cintillo final con el lema.
+        """
         self.surface.fill((0, 0, 0) if seconds < 1.4 else COAL)
         if seconds < 1.4:
             self.label("0", 142, GREEN, .5, .444, True, True)
@@ -276,7 +345,7 @@ class Renderer:
         elif seconds < 8:
             pygame.draw.rect(self.surface, (12, 20, 17), (self.size(57), round(.29 * self.height),
                                                           self.size(966), round(.40 * self.height)))
-            self.label("city.py", 28, GOLD, .085, .311, True)
+            self.label("scene.py", 28, GOLD, .085, .311, True)
             self.label("rixuko@matrix:~$ python city.py", 39, GREEN, .085, .37, True)
             if seconds >= 5.1:
                 for i, line in enumerate(self.code[:int((seconds - 5.1) * 5) + 1]):
@@ -316,7 +385,12 @@ def render(output, width=WIDTH, height=HEIGHT, fps=FPS, duration=LOOP_SECONDS, s
 
 
 def main():
-    """Lee la ruta MP4 de la CLI y renderiza el guion completo con los valores nominales."""
+    """Lee la ruta MP4 de la CLI y renderiza el guion completo con los valores nominales.
+
+    Sin argumentos escribe ciudad-matrix-9x16.mp4 en el directorio actual.
+    No devuelve nada. El render usa 1080x1920 a 24 cuadros por segundo y
+    52 segundos; si FFmpeg falla, propaga el error de subproceso.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", nargs="?", default="ciudad-matrix-9x16.mp4")
     render(parser.parse_args().output)
