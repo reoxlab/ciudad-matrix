@@ -1,6 +1,6 @@
 # Ciudad Matrix v0.1.0
 
-Ciudad procedural de Reox Lab, con 49 torres de caracteres, árboles en calles y azoteas, una carretera curva y cuatro autos con carrocería y rutas elípticas. La semilla 307 fija la distribución y la altura de las torres. La referencia visual se tomó del reel de Neil Richard. La geometría, la animación y el código son propios.
+Ciudad procedural de Reox Lab, con 49 torres de caracteres, árboles en calles y azoteas, una carretera curva y cuatro autos con carrocería y rutas elípticas. La semilla 307 fija la distribución y la altura de las torres. La referencia visual se tomó. La geometría, la animación y el código son propios.
 
 Se usa render por software con NumPy y pygame. En Magi, ModernGL no pudo inicializar el contexto EGL sin pantalla. Se registró `eglInitialize failed (0x3001)` tras errores de permisos al abrir `/dev/dri/renderD128` y `/dev/dri/card1`. NumPy calcula la cámara, la perspectiva y la proyección. pygame dibuja polígonos y caracteres en memoria, sin abrir una ventana. FFmpeg codifica H.264 sin pista de audio.
 

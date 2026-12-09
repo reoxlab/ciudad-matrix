@@ -19,7 +19,7 @@ Pregunta para ti: si pudieras escribir una ciudad con código, ¿qué le pondrí
 
 **Notas al publicar:**
 - Vídeo sin audio (sin música con derechos): Francisco puede añadir música al subirlo o dejarlo en silencio.
-- Duración 52 s, apta para YouTube Shorts (límite 60 s) y para reel de Instagram.
+- Duración 52 s, apta para YouTube Shorts (límite 60 s) y para Instagram.
 - Archivo final: `ciudad-matrix-9x16.mp4` (52 s, 1080×1920, 24 fps, sin audio).
-- Referencia visual: reel de Neil Richard (@neilrichard0); la geometría, la animación y el código son propios de Reox Lab.
+- Referencia visual: ; la geometría, la animación y el código son propios de Reox Lab.
 - No publicar desde las cuentas por el agente: el vídeo se entrega a Francisco y lo sube él mismo.
